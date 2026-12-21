@@ -49,11 +49,20 @@ use whichever you prefer.
 
 ### Trimming and paging the response
 
+By default an answer is **compact**: nothing is repeated, and the solution
+comes back minified onto a single line. Ask for the laid-out source explicitly.
+
 | Flag | Effect |
 |---|---|
-| `&soln` | Only the solution code, as plain text. `&ques` gives only the statement. |
-| `&format=text` | The whole entry as plain text instead of JSON. |
-| `&p1` `&p2` `&p3` … | The response in 3000-character pages. |
+| *(none)* | Compact JSON, solution on one line — about 1 KB per answer |
+| `&soln` | Only the solution, **properly formatted** plain text. `&ques` gives only the statement. |
+| `&pretty` | JSON with the indented solution plus `question_lines` / `solution_lines` |
+| `&format=text` | The whole entry as plain text instead of JSON |
+| `&p1` `&p2` `&p3` … | The response in 3000-character pages |
+
+The minifier strips comments and collapses whitespace, but copies string and
+char literals verbatim, so a brace or a `//` inside one survives. Every one of
+the 403 solutions is bracket-balanced after minifying.
 
 The page holding the end of the body finishes with `+++++++++++++++END+++++++++`,
 and any page past the end returns that marker on its own. `X-Page` and

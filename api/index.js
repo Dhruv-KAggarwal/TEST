@@ -102,6 +102,56 @@ function parseQuery(search) {
   return params;
 }
 
+// ---------------------------------------------------------------- minifying
+
+// Collapse Java source onto a single line. Line comments have to go, or they
+// would swallow the rest of the line; string and char literals are copied
+// verbatim so a "//" or a brace inside one survives untouched. Runs of
+// whitespace become one space rather than nothing, so tokens never merge.
+function minify(code) {
+  let out = '';
+  let i = 0;
+  const n = code.length;
+  while (i < n) {
+    const c = code[i];
+    if (c === '"' || c === "'") {
+      const quote = c;
+      out += c;
+      i++;
+      while (i < n) {
+        if (code[i] === '\\') {
+          out += code[i] + (code[i + 1] || '');
+          i += 2;
+          continue;
+        }
+        out += code[i];
+        const done = code[i] === quote;
+        i++;
+        if (done) break;
+      }
+      continue;
+    }
+    if (c === '/' && code[i + 1] === '/') {
+      while (i < n && code[i] !== '\n') i++;
+      continue;
+    }
+    if (c === '/' && code[i + 1] === '*') {
+      i += 2;
+      while (i < n && !(code[i] === '*' && code[i + 1] === '/')) i++;
+      i += 2;
+      continue;
+    }
+    if (/\s/.test(c)) {
+      while (i < n && /\s/.test(code[i])) i++;
+      if (out.length > 0 && !out.endsWith(' ')) out += ' ';
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  return out.trim();
+}
+
 // ---------------------------------------------------------------- paging
 
 const PAGE_SIZE = 3000;
@@ -232,7 +282,12 @@ module.exports = (req, res) => {
       `\n\n${hit.solution}\n`, 'text/plain; charset=utf-8');
   }
 
-  return send({
+  // Compact by default: the solution comes back on one line and nothing is
+  // repeated. Add &pretty for the laid-out source plus the line arrays, or
+  // use &soln, which is always fully formatted.
+  const pretty = params.has('pretty') || params.has('full');
+
+  const answer = {
     ok: true,
     scope,
     id: hit.id,
@@ -241,8 +296,11 @@ module.exports = (req, res) => {
     link: hit.link,
     language: hit.language,
     question: hit.question,
-    question_lines: hit.question.split('\n'),
-    solution: hit.solution,
-    solution_lines: hit.solution.split('\n')
-  });
+    solution: pretty ? hit.solution : minify(hit.solution)
+  };
+  if (pretty) {
+    answer.question_lines = hit.question.split('\n');
+    answer.solution_lines = hit.solution.split('\n');
+  }
+  return send(answer);
 };

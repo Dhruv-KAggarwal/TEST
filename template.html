@@ -156,8 +156,15 @@
       <h3 class="sec" style="margin-top:28px">Trimming and paging the response</h3>
       <div class="ep">
         <span class="badge">SOLN</span><code>/api?topic=049&amp;soln</code>
-        <p>Just the solution code as plain text, nothing else. Use
+        <p>Just the solution, <b>properly formatted</b>, as plain text. Use
            <span class="kbd">&amp;ques</span> for just the problem statement.</p>
+      </div>
+      <div class="ep">
+        <span class="badge">SIZE</span><code>/api?topic=049</code>
+        <p>A plain answer is compact: nothing repeated, and the solution minified onto
+           one line — roughly 1&nbsp;KB instead of 3&nbsp;KB. Add
+           <span class="kbd">&amp;pretty</span> for the indented source and the
+           <span class="kbd">_lines</span> arrays.</p>
       </div>
       <div class="ep">
         <span class="badge">PAGE</span><code>/api?topic=049&amp;p1</code> &nbsp;·&nbsp; <code>&amp;p2</code> &nbsp;·&nbsp; <code>&amp;p3</code>

@@ -119,6 +119,69 @@ def reindent(code):
     return code
 
 
+def _strip_literals_and_comments(code):
+    """Rough strip of char/string literals and comments, for bracket counting."""
+    code = re.sub(r"'(?:\\.|[^'])'", "'x'", code)
+    code = re.sub(r'"(?:\\.|[^"])*"', '"s"', code)
+    code = re.sub(r"/\*.*?\*/", " ", code, flags=re.S)
+    code = re.sub(r"//[^\n]*", " ", code)
+    return code
+
+
+def _balanced(code):
+    bare = _strip_literals_and_comments(code)
+    return all(bare.count(o) == bare.count(c)
+               for o, c in (("{", "}"), ("(", ")"), ("[", "]")))
+
+
+def repair_wrapped_comments(code):
+    """The PDF wraps long // comments onto a second line, which loses the //
+    and turns prose into live code (sometimes carrying a stray bracket).
+    Comment those continuation lines back out, but only keep the repair if it
+    actually makes the brackets balance, so real code is never commented out.
+    """
+    if _balanced(code):
+        return code
+    lines = code.split("\n")
+    fixed = list(lines)
+    previous_was_comment = False
+    changed = False
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("//"):
+            previous_was_comment = len(line.rstrip()) >= 60
+            continue
+        looks_like_code = (stripped.endswith((";", "{", "}", ","))
+                           or "=" in stripped
+                           or re.match(r"^(if|for|while|return|else|case|new)\b", stripped))
+        if previous_was_comment and not looks_like_code:
+            indent = len(line) - len(line.lstrip())
+            fixed[i] = " " * indent + "// " + stripped
+            changed = True
+            previous_was_comment = True
+            continue
+        previous_was_comment = False
+    if not changed:
+        return code
+    repaired = "\n".join(fixed)
+    return repaired if _balanced(repaired) else code
+
+
+def close_truncated_class(code):
+    """One solution in the manual ends with its class brace missing. Close it,
+    but only when that single brace is the sole imbalance.
+    """
+    bare = _strip_literals_and_comments(code)
+    if bare.count("(") != bare.count(")") or bare.count("[") != bare.count("]"):
+        return code
+    missing = bare.count("{") - bare.count("}")
+    if missing == 1:
+        return code.rstrip() + "\n}"
+    return code
+
+
 def detect_lang(code):
     if re.search(r"\b(public\s+class|static\s+\w+\s+\w+\(|System\.out|import java)", code):
         return "java"
@@ -138,7 +201,7 @@ def parse(text):
         m = (re.search(r"(?m)^\s*Solution\s*:?\s*$", rest)
              or re.search(r"(?m)^\s*Solution\s*:", rest))
         question, solution = (rest[:m.start()], rest[m.end():]) if m else (rest, "")
-        solution = reindent(dedent(solution))
+        solution = close_truncated_class(repair_wrapped_comments(reindent(dedent(solution))))
         problems.append({
             "id": f"{i:03d}",
             "title": head.strip(),
