@@ -1,0 +1,143 @@
+"""Build data.json + index.html from the ADI lab-manual PDF.
+
+Usage:  python build.py "path/to/lab manual.pdf"
+Needs:  pdftotext (poppler) on PATH.
+"""
+import codecs
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_PDF = os.path.expanduser(
+    "~/Downloads/DHRUV KUMAR AGGARRWAL_24CSE0317- Algorithm Design & "
+    "Implementation-2024-CSE-5 SEM (1).pdf"
+)
+
+
+def cp1252_fallback(e):
+    return (bytes(e.object[e.start:e.end]).decode("cp1252", "replace"), e.end)
+
+
+codecs.register_error("cp1252fallback", cp1252_fallback)
+
+
+def extract_text(pdf):
+    txt = os.path.join(HERE, "_manual.txt")
+    subprocess.run(["pdftotext", "-layout", pdf, txt], check=True)
+    raw = open(txt, "rb").read()
+    os.remove(txt)
+    raw = raw.replace(b"\xfe\xff", b"").replace(b"\xff\xfe", b"")
+    return (raw.decode("utf-8", errors="cp1252fallback")
+               .replace("\r\n", "\n").replace("\x0c", "\n"))
+
+
+def strip_chrome(text):
+    """Drop repeated page headers and footers."""
+    lines = text.split("\n")
+    start = next(i for i, l in enumerate(lines) if l.startswith("Department of CSE"))
+    out = []
+    for l in lines[start:]:
+        s = l.strip()
+        if s.startswith("Department of CSE") and "Lab Manual" in s:
+            continue
+        if s == "DHRUV KUMAR AGGARRWAL" or s.startswith("dhruv0130.becse24@chitkara.edu.in"):
+            continue
+        if re.match(r"^\d{1,3}\s+DHRUV KUMAR AGGARRWAL$", s):
+            continue
+        # bare page number, pushed right by -layout
+        if re.match(r"^\d{1,3}$", s) and len(l) - len(l.lstrip()) > 8:
+            continue
+        out.append(l.rstrip())
+    return "\n".join(out)
+
+
+def dedent(t):
+    t = re.sub(r"\n{3,}", "\n\n", t.replace("\r", "")).strip("\n")
+    lines = t.split("\n")
+    nz = [x for x in lines if x.strip()]
+    if nz:
+        pad = min(len(x) - len(x.lstrip()) for x in nz)
+        if pad:
+            lines = [x[pad:] if x.strip() else "" for x in lines]
+    return "\n".join(lines).strip("\n")
+
+
+def unwrap(t):
+    """pdftotext keeps the PDF's own line breaks; rejoin wrapped prose but
+    leave short lines (sample input/output, constraints) on their own line."""
+    head = re.compile(
+        r"^(input|output|sample|example|constraint|note|explanation|test case|"
+        r"format|function description|your task|task|returns|parameters)\b",
+        re.I)
+
+    def is_heading(s):
+        s = s.strip()
+        return bool(s) and (head.match(s) or (s.endswith(":") and len(s) < 45))
+
+    out = []
+    for line in t.split("\n"):
+        s = line.rstrip()
+        if (out and out[-1] and len(out[-1]) >= 70 and s.strip()
+                and not is_heading(s)
+                and not out[-1].rstrip().endswith(":")):
+            out[-1] = out[-1].rstrip() + " " + s.strip()
+        else:
+            out.append(s)
+    return "\n".join(out)
+
+
+def detect_lang(code):
+    if re.search(r"\b(public\s+class|static\s+\w+\s+\w+\(|System\.out|import java)", code):
+        return "java"
+    if re.search(r"(?m)^\s*(def |class \w+:|print\()", code):
+        return "python"
+    if re.search(r"#include|std::|cout\s*<<", code):
+        return "cpp"
+    if re.search(r"(?m)^\s*(function |const |let )", code):
+        return "javascript"
+    return "java"
+
+
+def parse(text):
+    problems = []
+    for i, chunk in enumerate(re.split(r"(?m)^\s*Aim:\s*", text)[1:], 1):
+        head, _, rest = chunk.partition("\n")
+        m = (re.search(r"(?m)^\s*Solution\s*:?\s*$", rest)
+             or re.search(r"(?m)^\s*Solution\s*:", rest))
+        question, solution = (rest[:m.start()], rest[m.end():]) if m else (rest, "")
+        solution = dedent(solution)
+        problems.append({
+            "id": f"{i:03d}",
+            "title": head.strip(),
+            "question": unwrap(dedent(question)),
+            "solution": solution,
+            "language": detect_lang(solution),
+        })
+    return problems
+
+
+def main():
+    pdf = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_PDF
+    if not os.path.exists(pdf):
+        sys.exit(f"PDF not found: {pdf}")
+
+    problems = parse(strip_chrome(extract_text(pdf)))
+    missing = [p["id"] for p in problems if not p["solution"]]
+    print(f"parsed {len(problems)} problems; {len(missing)} without a solution")
+
+    with open(os.path.join(HERE, "data.json"), "w", encoding="utf-8") as f:
+        json.dump(problems, f, ensure_ascii=False, indent=1)
+
+    tpl = open(os.path.join(HERE, "template.html"), encoding="utf-8").read()
+    blob = json.dumps(problems, ensure_ascii=False).replace("</", "<\\/")
+    html = tpl.replace("/*__DATA__*/[]", blob)
+    with open(os.path.join(HERE, "index.html"), "w", encoding="utf-8") as f:
+        f.write(html)
+    print(f"wrote data.json and index.html ({len(html)/1024:.0f} KB)")
+
+
+if __name__ == "__main__":
+    main()

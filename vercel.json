@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    { "source": "/api", "destination": "/api/index" },
+    { "source": "/api/topic/:topic", "destination": "/api/index?topic=:topic" }
+  ],
+  "headers": [
+    {
+      "source": "/data.json",
+      "headers": [{ "key": "Access-Control-Allow-Origin", "value": "*" }]
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+_manual.txt
+__pycache__/
+*.pyc
+.vercel
+node_modules/
+.DS_Store
