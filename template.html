@@ -153,6 +153,25 @@
            <span class="kbd">\n</span> escaping.</p>
       </div>
 
+      <h3 class="sec" style="margin-top:28px">Trimming and paging the response</h3>
+      <div class="ep">
+        <span class="badge">SOLN</span><code>/api?topic=049&amp;soln</code>
+        <p>Just the solution code as plain text, nothing else. Use
+           <span class="kbd">&amp;ques</span> for just the problem statement.</p>
+      </div>
+      <div class="ep">
+        <span class="badge">PAGE</span><code>/api?topic=049&amp;p1</code> &nbsp;·&nbsp; <code>&amp;p2</code> &nbsp;·&nbsp; <code>&amp;p3</code>
+        <p>Returns the response in 3000-character pages. The page that holds the
+           end of the body finishes with <span class="kbd">+++++++++++++++END+++++++++</span>,
+           and any page past the end returns that marker on its own. Response headers
+           <span class="kbd">X-Page</span> and <span class="kbd">X-Total-Pages</span> tell you where you are.</p>
+      </div>
+      <div class="ep">
+        <span class="badge">MIX</span><code>/api?lc?topic=N-Queens&amp;soln&amp;p1</code>
+        <p>The flags combine freely with the scopes. A page is always plain text,
+           because a slice of JSON would not parse on its own.</p>
+      </div>
+
       <h3 class="sec" style="margin-top:28px">Response shape</h3>
       <pre>{
   "ok": true,

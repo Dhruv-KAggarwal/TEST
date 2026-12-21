@@ -77,12 +77,58 @@ function search(raw, rows, limit) {
 
 // Accepts /api?all?q=x as well as the standard /api?all&q=x and
 // /api?source=all&q=x. A bare "all?" / "lc?" / "pdf?" prefix is split off.
+//
+// Browsers and Vercel percent-encode a second "?" inside a query string, so
+// "?lc?q=coin" can arrive as "lc%3Fq=coin". Both spellings are handled here,
+// and any key that still carries a "?" is split as a last resort.
 function parseQuery(search) {
   const fixed = search.replace(/^\?/, '')
+    .replace(/%3F/gi, '?')
     .split('&')
     .map(seg => seg.replace(/^(all|lc|pdf)\?/i, '$1&'))
     .join('&');
-  return new URLSearchParams(fixed);
+
+  const params = new URLSearchParams(fixed);
+  for (const key of [...params.keys()]) {
+    if (key.includes('?')) {
+      const [head, ...rest] = key.split('?');
+      const value = params.get(key);
+      params.delete(key);
+      if (head) params.set(head, '');
+      const realKey = rest.join('?');
+      if (realKey) params.set(realKey, value);
+    }
+  }
+  return params;
+}
+
+// ---------------------------------------------------------------- paging
+
+const PAGE_SIZE = 3000;
+const END_MARKER = '+++++++++++++++END+++++++++';
+
+// ?p1 / ?p2 ... and the long forms ?page=2 / ?p=2
+function pageOf(params) {
+  for (const key of params.keys()) {
+    const m = /^p(\d+)$/i.exec(key);
+    if (m) return parseInt(m[1], 10);
+  }
+  const named = params.get('page') || params.get('p');
+  if (named && /^\d+$/.test(named)) return parseInt(named, 10);
+  return 0;
+}
+
+// Slice the finished body into 3000-character pages. The page that holds the
+// end of the body gets the END marker appended.
+function paginate(body, page) {
+  const total = Math.max(1, Math.ceil(body.length / PAGE_SIZE));
+  if (page > total) {
+    return { text: END_MARKER, total, beyond: true };
+  }
+  const start = (page - 1) * PAGE_SIZE;
+  const slice = body.slice(start, start + PAGE_SIZE);
+  const last = page >= total;
+  return { text: last ? slice + '\n' + END_MARKER : slice, total, beyond: false };
 }
 
 const scopeOf = params => {
@@ -109,7 +155,28 @@ module.exports = (req, res) => {
   const topic = params.get('topic');
   const q = params.get('q');
   const asText = ['text', 'txt', 'raw'].includes((params.get('format') || '').toLowerCase());
-  const send = o => res.status(res.statusCode || 200).end(JSON.stringify(o, null, 2));
+  const solnOnly = params.has('soln') || params.has('solution');
+  const quesOnly = params.has('ques') || params.has('question');
+  const page = pageOf(params);
+
+  // Every response funnels through here, so ?p1 ?p2 ... can page any of them.
+  const finish = (body, contentType) => {
+    const status = res.statusCode || 200;
+    if (page > 0) {
+      const { text, total, beyond } = paginate(body, page);
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('X-Page', String(page));
+      res.setHeader('X-Total-Pages', String(total));
+      if (beyond) {
+        res.setHeader('X-Page-Beyond-End', 'true');
+      }
+      return res.status(status).end(text);
+    }
+    res.setHeader('Content-Type', contentType);
+    return res.status(status).end(body);
+  };
+
+  const send = o => finish(JSON.stringify(o, null, 2), 'application/json; charset=utf-8');
 
   // ---- keyword search
   if (q !== null && q.trim() !== '') {
@@ -150,12 +217,19 @@ module.exports = (req, res) => {
     });
   }
 
+  // ?soln -> just the code. ?ques -> just the statement.
+  if (solnOnly) {
+    return finish(hit.solution, 'text/plain; charset=utf-8');
+  }
+  if (quesOnly) {
+    return finish(hit.question, 'text/plain; charset=utf-8');
+  }
+
   if (asText) {
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    return res.status(200).end(
+    return finish(
       `${hit.id}  ${hit.title}\n` + '='.repeat(60) +
       `\n\n${hit.question}\n\n` + '-'.repeat(60) +
-      `\n\n${hit.solution}\n`);
+      `\n\n${hit.solution}\n`, 'text/plain; charset=utf-8');
   }
 
   return send({
