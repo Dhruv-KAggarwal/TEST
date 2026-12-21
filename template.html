@@ -25,7 +25,13 @@
   .srch input{flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--txt);
     border-radius:8px;padding:9px 11px;font-size:13px;outline:none}
   .srch input:focus{border-color:var(--acc)}
+  .chips{display:flex;gap:6px;padding:10px 14px 2px}
+  .chip{font-size:11.5px;padding:5px 11px;border-radius:999px;cursor:pointer;
+    border:1px solid var(--line);background:var(--panel2);color:var(--mut)}
+  .chip.on{color:#0b0e14;background:var(--acc);border-color:var(--acc);font-weight:600}
   .count{padding:8px 16px;font-size:11px;color:var(--mut);letter-spacing:.6px;text-transform:uppercase}
+  .src{font:600 9px var(--mono);border:1px solid #3a4a2e;color:var(--acc2);
+    background:#182316;padding:1px 5px;border-radius:4px;margin-left:6px;vertical-align:1px}
   .list{overflow-y:auto;flex:1;padding:0 8px 24px;min-height:0}
   .item{display:flex;gap:10px;padding:8px 10px;border-radius:8px;cursor:pointer;align-items:baseline}
   .item:hover{background:var(--panel2)}
@@ -81,6 +87,11 @@
     <div class="srch">
       <input id="q" type="search" placeholder="Search topic or number…" autocomplete="off">
     </div>
+    <div class="chips" id="chips">
+      <button class="chip on" data-src="all">All</button>
+      <button class="chip" data-src="pdf">Lab manual</button>
+      <button class="chip" data-src="lc">External</button>
+    </div>
     <div class="count" id="count"></div>
     <div class="list" id="list"></div>
   </aside>
@@ -118,15 +129,47 @@
         <span class="badge">GET</span><code id="u4">/api?q=knapsack</code>
         <p>Search topics by keyword. Returns matching names and numbers.</p>
       </div>
+      <h3 class="sec" style="margin-top:28px">Which set to search</h3>
+      <div class="ep">
+        <span class="badge">PDF</span><code>/api?topic=…</code> &nbsp;·&nbsp; <code>/api?q=…</code>
+        <p>Default. Only the 241 lab-manual questions.</p>
+      </div>
+      <div class="ep">
+        <span class="badge">EXT</span><code>/api?lc?topic=…</code> &nbsp;·&nbsp; <code>/api?lc?q=…</code>
+        <p>Only the external questions you add to <span class="kbd">external.json</span>. Their ids are <span class="kbd">L001</span>, <span class="kbd">L002</span>…</p>
+      </div>
+      <div class="ep">
+        <span class="badge">BOTH</span><code>/api?all?topic=…</code> &nbsp;·&nbsp; <code>/api?all?q=…</code>
+        <p>Lab manual + external together. Every result carries a
+           <span class="kbd">source</span> of <span class="kbd">pdf</span> or <span class="kbd">lc</span>.</p>
+      </div>
+      <div class="ep">
+        <span class="badge">ALT</span><code>/api?all&amp;q=…</code> &nbsp;·&nbsp; <code>/api?source=all&amp;q=…</code>
+        <p>Standard query syntax, if you prefer it. Both mean the same thing.</p>
+      </div>
+      <div class="ep">
+        <span class="badge">TEXT</span><code>/api?topic=001&amp;format=text</code>
+        <p>Plain text instead of JSON — the code comes out ready to read, with no
+           <span class="kbd">\n</span> escaping.</p>
+      </div>
+
       <h3 class="sec" style="margin-top:28px">Response shape</h3>
       <pre>{
   "ok": true,
+  "scope": "pdf",
   "id": "001",
   "topic": "Factorial using recursion",
+  "source": "pdf",
+  "link": null,
+  "language": "java",
   "question": "Write a recursive function factorial …",
+  "question_lines": ["Write a recursive function …", "Input Format:", …],
   "solution": "class Result { … }",
-  "language": "java"
+  "solution_lines": ["class Result {", "    static int factorial(int n) {", …]
 }</pre>
+      <pre class="q">The *_lines fields are the same text split line by line, so the code
+stays readable in a raw JSON viewer instead of turning into one long
+string full of \n. Use format=text if you just want the code itself.</pre>
       <h3 class="sec">Notes</h3>
       <pre class="q">· CORS is open, so you can fetch it from anywhere.
 · An unknown topic returns 404 with a "suggestions" list of near matches.
@@ -138,17 +181,21 @@
 <script>
 const DATA = /*__DATA__*/[];
 const $ = s => document.querySelector(s);
-let cur = null, view = 'sol';
+let cur = null, view = 'sol', src = 'all';
 
 function esc(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
 
 function render(filter){
   const f = (filter||'').trim().toLowerCase();
-  const rows = DATA.filter(p => !f || p.title.toLowerCase().includes(f) || p.id.includes(f.replace(/^0+/,'')||f));
+  const rows = DATA.filter(p =>
+    (src === 'all' || p.source === src) &&
+    (!f || p.title.toLowerCase().includes(f) || p.id.toLowerCase().includes(f)));
   $('#count').textContent = rows.length + (f ? ' matching' : ' problems');
   $('#list').innerHTML = rows.map(p =>
     `<div class="item${cur&&cur.id===p.id?' on':''}" data-id="${p.id}">
-       <span class="n">${p.id}</span><span class="t">${esc(p.title)}</span></div>`).join('');
+       <span class="n">${p.id}</span><span class="t">${esc(p.title)}${
+         p.source==='lc' ? '<span class="src">EXT</span>' : ''}</span></div>`).join('')
+    || '<div style="padding:24px 12px;color:var(--mut);font-size:13px">Nothing here yet.</div>';
 }
 
 function show(id){
@@ -159,6 +206,7 @@ function show(id){
   $('#pid').textContent = p.id;
   $('#ptitle').textContent = p.title;
   $('#content').innerHTML =
+    (p.link ? `<p style="margin:0 0 18px;font-size:13px">Source: <a href="${p.link}" target="_blank" rel="noopener">${esc(p.link)}</a></p>` : '') +
     `<h3 class="sec">Problem</h3><pre class="q">${esc(p.question)}</pre>
      <h3 class="sec">Solution <span style="text-transform:none;letter-spacing:0;color:var(--acc2)">${p.language}</span></h3>
      <div class="codewrap"><button class="copy">Copy</button><pre>${esc(p.solution)}</pre></div>`;
@@ -182,6 +230,11 @@ $('#list').addEventListener('click', e => {
   const it = e.target.closest('.item'); if(it) show(it.dataset.id);
 });
 $('#q').addEventListener('input', e => render(e.target.value));
+document.querySelectorAll('.chip').forEach(c => c.onclick = () => {
+  src = c.dataset.src;
+  document.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === c));
+  render($('#q').value);
+});
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => setView(t.dataset.view));
 
 // fill API examples with the live origin

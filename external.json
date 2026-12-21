@@ -1,0 +1,10 @@
+[
+ {
+  "id": "L001",
+  "title": "Two Sum",
+  "question": "Given an array of integers nums and an integer target, return the indices of the two numbers such that they add up to target.\nYou may assume that each input has exactly one solution, and you may not use the same element twice.\nSample Input\nnums = [2, 7, 11, 15], target = 9\nSample Output\n[0, 1]",
+  "solution": "class Solution {\n    public int[] twoSum(int[] nums, int target) {\n        Map<Integer, Integer> seen = new HashMap<>();\n        for (int i = 0; i < nums.length; i++) {\n            int need = target - nums[i];\n            if (seen.containsKey(need)) {\n                return new int[] { seen.get(need), i };\n            }\n            seen.put(nums[i], i);\n        }\n        return new int[] {};\n    }\n}",
+  "language": "java",
+  "link": "https://leetcode.com/problems/two-sum/"
+ }
+]

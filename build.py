@@ -65,6 +65,13 @@ def dedent(t):
     return "\n".join(lines).strip("\n")
 
 
+def fix_glyphs(t):
+    """A few fonts in the manual have a broken ToUnicode map, so the
+    comparison symbols come out as "d / "e. Restore them. (Some constraint
+    lines are scrambled in the PDF itself and cannot be recovered.)"""
+    return t.replace('"d', "\u2264").replace('"e', "\u2265")
+
+
 def unwrap(t):
     """pdftotext keeps the PDF's own line breaks; rejoin wrapped prose but
     leave short lines (sample input/output, constraints) on their own line."""
@@ -89,6 +96,29 @@ def unwrap(t):
     return "\n".join(out)
 
 
+def reindent(code):
+    """The manual indents code 3 spaces per level, with the odd line off by
+    one from the PDF's column snapping. Snap every line to its real depth and
+    re-emit at 4 spaces, so the JSON/API output lines up."""
+    lines = code.split("\n")
+    widths = [len(l) - len(l.lstrip()) for l in lines if l.strip()]
+    pos = [w for w in widths if w > 0]
+    if not pos:
+        return code
+    for step in (3, 2):
+        near = sum(1 for w in pos if abs(w - step * round(w / step)) <= 1)
+        if near / len(pos) >= 0.8:
+            out = []
+            for l in lines:
+                if not l.strip():
+                    out.append("")
+                    continue
+                depth = round((len(l) - len(l.lstrip())) / step)
+                out.append("    " * depth + l.strip())
+            return "\n".join(out)
+    return code
+
+
 def detect_lang(code):
     if re.search(r"\b(public\s+class|static\s+\w+\s+\w+\(|System\.out|import java)", code):
         return "java"
@@ -108,11 +138,11 @@ def parse(text):
         m = (re.search(r"(?m)^\s*Solution\s*:?\s*$", rest)
              or re.search(r"(?m)^\s*Solution\s*:", rest))
         question, solution = (rest[:m.start()], rest[m.end():]) if m else (rest, "")
-        solution = dedent(solution)
+        solution = reindent(dedent(solution))
         problems.append({
             "id": f"{i:03d}",
             "title": head.strip(),
-            "question": unwrap(dedent(question)),
+            "question": fix_glyphs(unwrap(dedent(question))),
             "solution": solution,
             "language": detect_lang(solution),
         })
@@ -131,8 +161,20 @@ def main():
     with open(os.path.join(HERE, "data.json"), "w", encoding="utf-8") as f:
         json.dump(problems, f, ensure_ascii=False, indent=1)
 
+    # external.json holds anything you add yourself (LeetCode etc.)
+    ext_path = os.path.join(HERE, "external.json")
+    external = json.load(open(ext_path, encoding="utf-8")) if os.path.exists(ext_path) else []
+    for i, e in enumerate(external, 1):
+        e.setdefault("id", f"L{i:03d}")
+        e.setdefault("language", detect_lang(e.get("solution", "")))
+        e.setdefault("link", None)
+    print(f"external.json: {len(external)} question(s)")
+
+    merged = ([dict(p, source="pdf", link=None) for p in problems]
+              + [dict(e, source="lc") for e in external])
+
     tpl = open(os.path.join(HERE, "template.html"), encoding="utf-8").read()
-    blob = json.dumps(problems, ensure_ascii=False).replace("</", "<\\/")
+    blob = json.dumps(merged, ensure_ascii=False).replace("</", "<\\/")
     html = tpl.replace("/*__DATA__*/[]", blob)
     with open(os.path.join(HERE, "index.html"), "w", encoding="utf-8") as f:
         f.write(html)
