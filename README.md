@@ -47,6 +47,24 @@ Every response carries a `scope` field, and every entry carries `source`
 `?all&q=`, `?source=all&q=` and `?scope=all&q=` all mean the same as `?all?q=` —
 use whichever you prefer.
 
+### Trimming and paging the response
+
+| Flag | Effect |
+|---|---|
+| `&soln` | Only the solution code, as plain text. `&ques` gives only the statement. |
+| `&format=text` | The whole entry as plain text instead of JSON. |
+| `&p1` `&p2` `&p3` … | The response in 3000-character pages. |
+
+The page holding the end of the body finishes with `+++++++++++++++END+++++++++`,
+and any page past the end returns that marker on its own. `X-Page` and
+`X-Total-Pages` response headers tell you where you are. A page is always
+`text/plain`, because a slice of JSON would not parse by itself.
+
+Flags combine with the scopes: `/api?lc?topic=N-Queens&soln&p1`.
+
+Use these when your client has an output limit — the full topic list is
+about 20 KB, which will overflow a small console.
+
 ### Endpoints
 
 | Request | Gives you |
@@ -88,9 +106,54 @@ An unknown topic returns `404` with a `suggestions` array of near matches
 (searched across **both** sets, so a miss in `pdf` scope can still point you at
 an external question).
 
+### Ids
+
+Lab-manual questions are `001` to `241`. External questions are `L001` to
+`L162`. Inside `lc` scope a plain number works too, so `/api?lc?topic=097` and
+`/api?lc?topic=L097` are the same request. In `all` scope use the `L` prefix,
+since a plain number there means the lab manual.
+
+## The external set
+
+`external.json` is generated from the per-unit modules in `source/`, which hold
+the 152 LeetCode problems of the syllabus roadmap plus 10 custom
+implementations, each written in the lab manual's format with a Java solution.
+
+```powershell
+python build_external.py
+```
+
+| Unit | Count |
+|---|---|
+| 1 — Algorithm analysis and complexity | 6 |
+| 2 — Arrays and strings | 39 |
+| 3 — Greedy algorithms | 12 |
+| 4 — Stack and queue | 11 |
+| 5 — Hashing and mapping | 12 |
+| 6 — Recursion and backtracking | 14 |
+| 6 — Dynamic programming | 10 |
+| 7 — Trees, BST and trie | 19 |
+| 8 — Heap and priority queue | 7 |
+| 9 — Graphs | 22 |
+| Custom implementations | 10 |
+
+Two problems appear twice in the roadmap (Sliding Window Maximum 239 and Top K
+Frequent Elements 347) and are stored once. The custom implementations cover
+only what the lab manual does not already contain: sieve, Fibonacci complexity,
+extended Euclid, Rabin-Karp, DSU, Dijkstra, Bellman-Ford, Floyd-Warshall, Prim
+and Kruskal.
+
+The builder validates every entry — non-empty fields, a class in the solution,
+balanced brackets outside string and char literals, and the required headings —
+and refuses to write a broken file.
+
+**The Java solutions have not been compiled**, since there is no JDK in the
+build environment; they were written and checked structurally, not run.
+
 ## Adding your own questions
 
-Append to `external.json`:
+Append to `external.json`, or better, add to the matching module in `source/`
+and re-run `build_external.py`. The raw file format is:
 
 ```json
 {
